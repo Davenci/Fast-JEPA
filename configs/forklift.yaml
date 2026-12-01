@@ -1,0 +1,19 @@
+# Input/output adaptation only; architecture and loss come from the original pusht config.
+data:
+  task_name: forklift
+  dataset:
+    frameskip: 1
+img_size: 112
+num_frames: 6
+history_size: 2
+fast_horizon: 5
+log_interval_steps: 10
+wandb:
+  enabled: false
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: bf16-mixed
+loader:
+  prefetch_factor: 2
+  pin_memory: true

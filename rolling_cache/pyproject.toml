@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rolling-cache"
+version = "0.1.0"
+description = "Reusable decoded-cache / rolling shared-memory data pipeline for large video datasets"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "numpy>=1.24",
+    "psutil>=5.9",
+    "tqdm>=4.64",
+]
+
+[project.scripts]
+# 缓存目录管理：查看「哈希目录对应哪个数据集」、按数据集删除（见 README「缓存目录管理」）
+rolling-cache = "rolling_cache.cache_cli:main"
+
+[project.optional-dependencies]
+# 滚动池需要 torch 读取 distributed 进程身份（仅多卡时）。
+# 纯磁盘缓存 + 单进程滚动不强制依赖 torch。
+torch = ["torch>=2.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0",
+]
+
+
+[tool.setuptools.packages.find]
+include = ["rolling_cache*"]
+
+[tool.ruff]
+line-length = 100

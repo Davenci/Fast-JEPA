@@ -1,0 +1,33 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 打包 / 构建产物
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+*.whl
+
+# 可编辑安装可能产生的符号链接 / 元数据
+*.egg-link
+*.so
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# ---- 项目运行产物 ----
+# 解码缓存 / 滚动池运行时数据（若落在仓库内）
+.cache/

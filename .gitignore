@@ -12,3 +12,9 @@ checkpoints/
 .env
 
 .wheelhouse/
+
+# Forklift installation and runtime scratch
+.cache/
+.tmp/
+logs/
+.libs/
