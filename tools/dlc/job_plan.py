@@ -8,8 +8,8 @@ from urllib.parse import urlsplit
 
 workspace_root = Path("/mnt/data/usr/yuanyh")
 default_image = (
-    "dsw-registry-vpc.cn-shanghai.cr.aliyuncs.com/pai/pytorch:"
-    "2.7.1-gpu-py310-cu128-ubuntu24.04-accl-b244fc94-1764401921"
+    "plane-gs-registry-vpc.cn-shanghai.cr.aliyuncs.com/eic01/vla:"
+    "fast-jepa-v1"
 )
 
 

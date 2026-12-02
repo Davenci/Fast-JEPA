@@ -111,7 +111,8 @@ CUDA_VISIBLE_DEVICES=0 bash scripts/evaluate_forklift.sh \
 默认仅打印预览，无快照和付费任务副作用。`--prepare` 才切已提交代码的快照，
 `--submit` 才调用创建任务；变更选项、脏工作区、重复提交会报错。
 单 Worker Pod 内申请双 GPU，通过相同 torchrun 入口训练。
-镜像为明确 tag 的原 PyTorch 2.7.1/cu128 开发镜像，复用 CPFS 上的 `.venv` 与 `.libs`。
+DLC 镜像使用 `plane-gs-registry-vpc.cn-shanghai.cr.aliyuncs.com/eic01/vla:fast-jepa-v1`；
+训练仍调用 CPFS 上的 `.venv` 与 `.libs`。
 `FAST_JEPA_RUNTIME_ROOT` 必须指向主环境目录，输出、缓存与临时文件都在只读代码快照外。
 安装脚本把小型运行依赖也强制安装在 `.venv` 内，避免只依赖 DSW 系统 site-packages。
 

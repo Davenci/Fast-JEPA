@@ -83,9 +83,10 @@ It does not create a DLC job. Reusing a prepared label is an error.
 Code snapshots contain code only. Their environment is explicitly
 `FAST_JEPA_RUNTIME_ROOT=/mnt/data/usr/yuanyh/Fast-JEPA`;
 the runtime must already provide `.venv/bin/python` and the installed
-`.libs` graphics libraries. The image is the same tagged PyTorch
-2.7.1/Python 3.10/CUDA 12.8 base image recorded for the development machine.
-The base image alone does not contain all project dependencies.
+`.libs` graphics libraries. The DLC image is
+`plane-gs-registry-vpc.cn-shanghai.cr.aliyuncs.com/eic01/vla:fast-jepa-v1`.
+Training continues to use the project virtual environment and
+graphics runtime from CPFS.
 Dataset and runtime availability are checked on the cloud host before
 preparation and submission.
 
