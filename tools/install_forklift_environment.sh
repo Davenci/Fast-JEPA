@@ -47,7 +47,12 @@ Path(".cache/install-lock-local.txt").write_text("\n".join(remaining) + "\n")
 PY
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps -r .cache/install-lock-local.txt
 
-# 3. Add video decoding, local cache integration and verification tools.
+# 3. Keep small runtime dependencies in the shared venv, not only on the DSW host.
+# DLC containers share this CPFS venv but do not inherit packages installed globally on DSW.
+.venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps --reinstall \
+  mpmath==1.3.0 pillow==11.3.0 psutil==7.2.2 six==1.17.0 sympy==1.14.0
+
+# 4. Add video decoding, local cache integration and verification tools.
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple -r requirements-forklift-extra.lock -c requirements-blackwell.lock
 .venv/bin/uv pip install --python .venv/bin/python --no-deps --no-build-isolation -e rolling_cache
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps --reinstall pygame==2.6.1 opencv-python==4.13.0.92
