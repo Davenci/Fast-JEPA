@@ -39,6 +39,16 @@ The defaults are 2 GPUs, 8 CPUs and 48 GiB memory per GPU, 96 GiB shared
 memory, 10 optimization steps, batch 64 per GPU, window 256 and 8 loaders.
 GPU batch 64 means global batch 128.
 
+DLC plans enable MLflow by default: training and validation metrics and the
+run hyperparameters go to `https://mlflow.seer-robotics.cn` under
+`fast-jepa/forklift`. Pass `--no-mlflow` to disable it. The tracking URI and
+experiment name are public plan settings; username and password are read from
+`/home/yyh/project/aliyun/aliyun_agent/.env.secret` only while preparing or
+submitting, then passed as private PAI environment variables. Credential values
+are not written to `plan.json`, `command.sh`, the snapshot, or Git. The training
+logger does not upload model artifacts; weights and checkpoints remain in the
+DLC output directory.
+
 ## 2. Register the project and prepare committed code
 
 The existing PAI CLI is
@@ -50,7 +60,10 @@ or copy credentials. Do not use the opendm project entry for Fast-JEPA.
 
 The PAI CLI and its existing seer-group account authentication must be usable.
 The account supplies its configured CPFS mount and quota. Agent forwarding
-provides the SSH hop; it does not replace the PAI API authentication.
+provides the SSH hop; it does not replace the PAI API authentication. When
+MLflow is enabled, the local `.env.secret` must define
+`MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD`; the values are only
+read by the submit process and never printed or saved in the prepared plan.
 
 Code review, committing and synchronization must happen before preparation.
 Host 4080 and the cloud repository must contain the same commit.
@@ -102,6 +115,9 @@ After any attempted submission, check the existing DLC task rather than
 rerunning this label. Do not delete the marker until you have confirmed
 whether a task was created.
 
-Current verification covers rendering, option validation and submission
-guards. No DLC job has been submitted by this change, and the base image
-plus external runtime have not been verified inside a DLC container.
+The training code uses Lightning `MLFlowLogger` around the existing synchronized
+train and validation metrics; the model, loss, and optimizer stay unchanged.
+The installer pins `mlflow-skinny==3.14.0` and its constrained dependency lock.
+The last successful DLC smoke predates this integration and has no MLflow run.
+This change is verified with mocked logger and PAI calls; it does not contact the
+tracking server or create a DLC task.

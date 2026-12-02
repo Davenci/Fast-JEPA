@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,6 +17,11 @@ from tools.dlc.job_plan import (
     create_plan,
     pai_create_arguments,
     plan_from_dict,
+)
+from tools.dlc.mlflow_credentials import (
+    load_mlflow_credentials,
+    pai_mlflow_environment_arguments,
+    redact_mlflow_output,
 )
 
 
@@ -72,6 +78,11 @@ def parse_arguments() -> argparse.Namespace:
             f"--{name}", default=getattr(defaults, name.replace("-", "_"))
         )
     parser.add_argument("--memory-budget-gib", type=float, default=8.0)
+    parser.add_argument("--no-mlflow", action="store_true")
+    parser.add_argument("--mlflow-uri", default=defaults.mlflow_uri)
+    parser.add_argument(
+        "--mlflow-experiment-name", default=defaults.mlflow_experiment_name
+    )
     parser.add_argument("--episode-indices")
     return parser.parse_args()
 
@@ -88,9 +99,10 @@ def read_git(repo: Path, arguments: list[str]) -> str:
 
 def make_options(args: argparse.Namespace) -> JobOptions:
     values = vars(args).copy()
-    for name in ("pai", "prepare", "submit"):
+    for name in ("pai", "prepare", "submit", "no_mlflow"):
         values.pop(name)
     values["repo"] = str(args.repo.resolve())
+    values["mlflow_enabled"] = not args.no_mlflow
     return JobOptions(**values)
 
 
@@ -182,6 +194,72 @@ def cloud_preflight(plan: JobPlan, prepared: bool) -> None:
     )
 
 
+def secret_file_path(pai: Path) -> Path:
+    return pai.resolve().parents[1] / ".env.secret"
+
+
+pai_python_bootstrap = """import json
+import sys
+
+try:
+    from aliyun_agent.cli import main
+    arguments = json.load(sys.stdin)
+    if (
+        not isinstance(arguments, list)
+        or any(not isinstance(value, str) for value in arguments)
+    ):
+        raise TypeError("PAI arguments must be a list of strings")
+    return_code = main(arguments)
+except SystemExit as error:
+    if error.code is None or isinstance(error.code, int):
+        raise
+    print(f"PAI wrapper error type: {type(error).__name__}", file=sys.stderr)
+    raise SystemExit(1)
+except BaseException as error:
+    print(f"PAI wrapper error type: {type(error).__name__}", file=sys.stderr)
+    raise SystemExit(1)
+raise SystemExit(return_code if isinstance(return_code, int) else 0)
+"""
+
+
+def run_pai_command(
+    pai: Path, arguments: list[str], credentials: dict[str, str]
+) -> int:
+    root = pai.resolve().parents[1]
+    interpreter = os.environ.get("PAI_PYTHON") or str(root / ".venv" / "bin" / "python")
+    environment = os.environ.copy()
+    environment.pop("MLFLOW_TRACKING_USERNAME", None)
+    environment.pop("MLFLOW_TRACKING_PASSWORD", None)
+    python_path = [str(root / "src")]
+    if environment.get("PYTHONPATH"):
+        python_path.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_path)
+    try:
+        result = subprocess.run(
+            [interpreter, "-c", pai_python_bootstrap],
+            input=json.dumps(arguments),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=environment,
+        )
+    except OSError as error:
+        raise RuntimeError(
+            f"Could not start PAI Python ({type(error).__name__})"
+        ) from None
+    stdout = redact_mlflow_output(result.stdout or "", credentials)
+    stderr = redact_mlflow_output(result.stderr or "", credentials)
+    if stdout:
+        end = "" if stdout.endswith("\n") else "\n"
+        print(stdout, end=end)
+    if stderr:
+        end = "" if stderr.endswith("\n") else "\n"
+        print(stderr, end=end, file=sys.stderr)
+    return result.returncode
+
+
 def show_plan(plan: JobPlan, state_root: Path, pai: Path) -> None:
     options = plan.options
     print("Preview only: no snapshot is created and no DLC job is submitted.")
@@ -199,6 +277,15 @@ def show_plan(plan: JobPlan, state_root: Path, pai: Path) -> None:
     print(
         f"per-GPU batch: {options.batch_size}; global batch: {options.batch_size * options.gpus}"
     )
+    if options.mlflow_enabled:
+        print(
+            f"MLflow: enabled ({options.mlflow_uri}, {options.mlflow_experiment_name})"
+        )
+        print(
+            "Credentials: MLFLOW_TRACKING_USERNAME/PASSWORD from .env.secret at submit; values omitted"
+        )
+    else:
+        print("MLflow: disabled")
     print("\nUserCommand:\n" + plan.command)
     print("Prepared command file: " + str(state_root / "command.sh"))
     print(
@@ -212,6 +299,8 @@ def prepare_plan(plan: JobPlan, state_root: Path, pai: Path) -> None:
             f"Prepared plan path already exists; choose a new label: {state_root}"
         )
     validate_registration(plan, pai)
+    if plan.options.mlflow_enabled:
+        load_mlflow_credentials(secret_file_path(pai))
     cloud_preflight(plan, prepared=False)
     options = plan.options
     command = [
@@ -273,25 +362,33 @@ def submit_plan(plan: JobPlan, state_root: Path, pai: Path) -> None:
         )
     validate_registration(plan, pai)
     cloud_preflight(plan, prepared=True)
-    command = [
-        str(pai),
-        *pai_create_arguments(plan, state_root / "command.sh"),
-        "--yes",
-    ]
+    credentials = (
+        load_mlflow_credentials(secret_file_path(pai))
+        if plan.options.mlflow_enabled
+        else {}
+    )
+    arguments = [*pai_create_arguments(plan, state_root / "command.sh"), "--yes"]
+    arguments.extend(
+        pai_mlflow_environment_arguments(credentials) if credentials else []
+    )
     with marker.open("x", encoding="utf-8") as stream:
         json.dump({"status": "started", "commit": plan.commit}, stream)
-    result = subprocess.run(command, check=False)
+    returncode = run_pai_command(pai, arguments, credentials)
     marker.write_text(
         json.dumps(
             {
                 "status": "finished",
-                "returncode": result.returncode,
+                "returncode": returncode,
                 "commit": plan.commit,
             }
         )
         + "\n"
     )
-    result.check_returncode()
+    if returncode != 0:
+        raise RuntimeError(
+            f"PAI DLC submission failed with exit code {returncode}; "
+            "inspect the masked CLI output and check whether a task was created"
+        )
 
 
 def main() -> None:

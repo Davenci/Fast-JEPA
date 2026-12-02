@@ -4,6 +4,7 @@ import re
 import shlex
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 workspace_root = Path("/mnt/data/usr/yuanyh")
 default_image = (
@@ -38,6 +39,9 @@ class JobOptions:
     snapshot_root: str = "/mnt/data/usr/yuanyh/codes/runs"
     output_root: str = "/mnt/data/usr/yuanyh/runs"
     episode_indices: str | None = None
+    mlflow_enabled: bool = True
+    mlflow_uri: str = "https://mlflow.seer-robotics.cn"
+    mlflow_experiment_name: str = "fast-jepa/forklift"
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,21 @@ def validate_options(options: JobOptions) -> None:
     ):
         if value is not None:
             validate_workspace_path(value)
+    if options.mlflow_enabled:
+        tracking_uri = urlsplit(options.mlflow_uri)
+        if (
+            tracking_uri.scheme != "https"
+            or not tracking_uri.netloc
+            or tracking_uri.username
+            or tracking_uri.password
+            or tracking_uri.query
+            or tracking_uri.fragment
+        ):
+            raise ValueError(
+                "MLflow URI must be HTTPS and must not contain credentials or query data"
+            )
+    if options.mlflow_enabled and not options.mlflow_experiment_name.strip():
+        raise ValueError("MLflow experiment name must not be empty")
     if not Path(options.dataset).is_absolute():
         raise ValueError("dataset must be an absolute path")
     if ":" not in options.image.rsplit("/", 1)[-1]:
@@ -122,7 +141,11 @@ def render_command(options: JobOptions, snapshot: str, output: str, commit: str)
         "NPROC_PER_NODE": str(options.gpus),
         "NCCL_IB_DISABLE": "1",
         "OUTPUT_DIR": output,
+        "MLFLOW_ENABLE": "1" if options.mlflow_enabled else "0",
     }
+    if options.mlflow_enabled:
+        values["MLFLOW_TRACKING_URI"] = options.mlflow_uri
+        values["MLFLOW_EXPERIMENT_NAME"] = options.mlflow_experiment_name
     args = training_arguments(options, output)
     lines = [f"cd {shlex.quote(snapshot)} || exit 1", "set -eu"]
     lines.extend(f"export {key}={shlex.quote(value)}" for key, value in values.items())

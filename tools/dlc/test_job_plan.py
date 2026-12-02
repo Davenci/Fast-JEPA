@@ -4,7 +4,9 @@ import json
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,11 +31,37 @@ class DlcPlanTests(unittest.TestCase):
         self.assertIn("FAST_JEPA_RUNTIME_ROOT=/mnt/data/usr/yuanyh/Fast-JEPA", command)
         self.assertIn("scripts/train_forklift_distributed.sh", command)
         self.assertIn("--batch-size 64", command)
+        self.assertIn("MLFLOW_ENABLE=1", command)
+        self.assertIn("MLFLOW_TRACKING_URI=https://mlflow.seer-robotics.cn", command)
+        self.assertIn("MLFLOW_EXPERIMENT_NAME=fast-jepa/forklift", command)
+        self.assertNotIn("MLFLOW_TRACKING_PASSWORD", command)
         self.assertNotIn("--devices", command)
         arguments = pai_create_arguments(self.plan, Path("/project/.cache/command.sh"))
         self.assertEqual(arguments[arguments.index("--project") + 1], "fast-jepa")
         self.assertEqual(arguments[arguments.index("--shm") + 1], "96Gi")
         self.assertNotIn("--yes", arguments)
+
+    def test_mlflow_can_be_disabled_without_secret_credentials(self):
+        options = replace(self.options, mlflow_enabled=False)
+        plan = create_plan(options, "a" * 40, "20261201-120000")
+        self.assertIn("MLFLOW_ENABLE=0", plan.command)
+        self.assertNotIn("MLFLOW_TRACKING_URI=", plan.command)
+        self.assertNotIn("MLFLOW_EXPERIMENT_NAME=", plan.command)
+
+    def test_mlflow_uri_rejects_embedded_credentials_and_query(self):
+        invalid_uris = (
+            "https://user:secret@example.test",
+            "https://example.test/?token=secret",
+            "http://example.test",
+        )
+        for uri in invalid_uris:
+            with self.subTest(uri=uri):
+                with self.assertRaisesRegex(ValueError, "must not contain credentials"):
+                    create_plan(
+                        replace(self.options, mlflow_uri=uri),
+                        "a" * 40,
+                        "20261201-120000",
+                    )
 
     def test_output_and_snapshot_have_separate_workspace_paths(self):
         self.assertEqual(
@@ -113,9 +141,69 @@ class DlcPlanTests(unittest.TestCase):
                     submit_plan(self.plan, root, Path("/tools/pai"))
                 run.assert_not_called()
 
+    def test_submit_sends_credentials_via_stdin_and_redacts_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credentials = {
+                "MLFLOW_TRACKING_USERNAME": "synthetic-user",
+                "MLFLOW_TRACKING_PASSWORD": "synthetic-password",
+            }
+            result = subprocess.CompletedProcess(
+                ["python"],
+                returncode=0,
+                stdout="submitted synthetic-user with synthetic-password\n",
+                stderr="diagnostic synthetic-user synthetic-password\n",
+            )
+            stdout = StringIO()
+            stderr = StringIO()
+            with (
+                patch("tools.dlc.launch.validate_registration"),
+                patch("tools.dlc.launch.cloud_preflight"),
+                patch(
+                    "tools.dlc.launch.load_mlflow_credentials", return_value=credentials
+                ),
+                patch("tools.dlc.launch.subprocess.run", return_value=result) as run,
+                patch.dict(
+                    "os.environ",
+                    {
+                        "PAI_PYTHON": "/usr/bin/python-test",
+                        "MLFLOW_TRACKING_USERNAME": "inherited-user",
+                        "MLFLOW_TRACKING_PASSWORD": "inherited-password",
+                    },
+                ),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+            ):
+                submit_plan(self.plan, root, Path("/tools/aliyun_agent/scripts/pai"))
+            process_arguments = run.call_args.args[0]
+            input_arguments = json.loads(run.call_args.kwargs["input"])
+            self.assertEqual(process_arguments[:2], ["/usr/bin/python-test", "-c"])
+            self.assertNotIn("synthetic-user", process_arguments)
+            self.assertNotIn("synthetic-password", process_arguments)
+            self.assertIn("MLFLOW_TRACKING_USERNAME=synthetic-user", input_arguments)
+            self.assertIn(
+                "MLFLOW_TRACKING_PASSWORD=synthetic-password", input_arguments
+            )
+            self.assertNotIn("MLFLOW_TRACKING_USERNAME", run.call_args.kwargs["env"])
+            self.assertNotIn("MLFLOW_TRACKING_PASSWORD", run.call_args.kwargs["env"])
+            self.assertNotIn("synthetic-user", stdout.getvalue())
+            self.assertNotIn("synthetic-password", stdout.getvalue())
+            self.assertNotIn("synthetic-user", stderr.getvalue())
+            self.assertNotIn("synthetic-password", stderr.getvalue())
+            self.assertIn("[REDACTED]", stdout.getvalue())
+            self.assertIn("[REDACTED]", stderr.getvalue())
+            marker = (root / "submission-attempt.json").read_text()
+            self.assertNotIn("synthetic-user", marker)
+            self.assertNotIn("synthetic-password", marker)
+
     def test_failed_submission_keeps_attempt_marker(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            local_plan = create_plan(
+                replace(self.options, mlflow_enabled=False),
+                "a" * 40,
+                "20261201-120000",
+            )
             with (
                 patch("tools.dlc.launch.validate_registration"),
                 patch("tools.dlc.launch.cloud_preflight"),
@@ -124,8 +212,8 @@ class DlcPlanTests(unittest.TestCase):
                     return_value=subprocess.CompletedProcess(["pai"], returncode=2),
                 ),
             ):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    submit_plan(self.plan, root, Path("/tools/pai"))
+                with self.assertRaises(RuntimeError):
+                    submit_plan(local_plan, root, Path("/tools/pai"))
             marker = json.loads((root / "submission-attempt.json").read_text())
             self.assertEqual(marker["returncode"], 2)
 

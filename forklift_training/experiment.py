@@ -16,6 +16,7 @@ from train import (
 from forklift_training.artifacts import record_run_failure
 from forklift_training.configuration import RunOptions, create_configuration
 from forklift_training.data_module import ForkliftDataModule
+from forklift_training.mlflow_logging import create_mlflow_logger
 from forklift_training.progress_guard import RequireTrainingProgress
 from forklift_training.runtime import TrainingStateCallback
 
@@ -24,7 +25,9 @@ def create_training_components(options: RunOptions, configuration):
     model = build_model(configuration)
     module = build_training_module(configuration, model)
     run_dir = options.output.resolve()
-    trainer = build_trainer(configuration, run_dir, logger=False)
+    trainer = build_trainer(
+        configuration, run_dir, logger=create_mlflow_logger(options)
+    )
     trainer.callbacks.insert(0, RequireTrainingProgress())
     trainer.callbacks.append(TrainingStateCallback(run_dir, options.save_every))
     return trainer, module

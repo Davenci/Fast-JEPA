@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -22,6 +23,7 @@ def write_forklift_artifacts(options: RunOptions, cfg, training, evaluation) -> 
     )
     path = output / "run_metadata.json"
     metadata = json.loads(path.read_text())
+    mlflow_enabled = os.environ.get("MLFLOW_ENABLE", "0") == "1"
     metadata.update(
         {
             "arguments": {
@@ -51,7 +53,11 @@ def write_forklift_artifacts(options: RunOptions, cfg, training, evaluation) -> 
             "normalization": "saved_dataset_minmax_without_clipping",
             "action_semantics": "full_16_point_high_level_plan_at_each_observation",
             "rolling_memory": "file_backed_mmap_inside_authorized_workspace",
-            "external_logging": False,
+            "external_logging": mlflow_enabled,
+            "logging_backend": "mlflow" if mlflow_enabled else None,
+            "mlflow_experiment_name": (
+                os.environ.get("MLFLOW_EXPERIMENT_NAME") if mlflow_enabled else None
+            ),
         }
     )
     path.write_text(

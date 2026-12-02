@@ -76,6 +76,21 @@ DDP 验证使用 DistributedSampler，为让各 rank 长度相同可能重复尾
 恢复时用 `--resume` 指向完整状态文件，`--output` 仍选择新的空目录，保持数据根、回合选择、
 种子与计划总步数一致。滚动迭代位置不提供逐样本精确续传，可能重放当前轮次部分样本。
 
+## MLflow 指标
+
+DLC 启动计划默认开启 MLflow，训练和验证标量及超参数记录到
+`https://mlflow.seer-robotics.cn` 的 `fast-jepa/forklift` 实验。可用
+`--no-mlflow` 关闭。PAI 提交时从 4080 的
+`/home/yyh/project/aliyun/aliyun_agent/.env.secret` 读取
+`MLFLOW_TRACKING_USERNAME`、`MLFLOW_TRACKING_PASSWORD`，仅作为 PAI 私有环境变量传递；
+凭据不进入仓库、快照、`plan.json` 或 `command.sh`。logger 不上传模型文件，
+权重和完整 checkpoint 仍保存在 DLC 输出目录。环境安装脚本固定
+`mlflow-skinny==3.14.0` 及受 `requirements-blackwell.lock` 约束的客户端依赖。
+直接在 DSW 运行时，默认不启用 MLflow；只有显式设置 `MLFLOW_ENABLE=1` 并提供
+tracking URI、experiment name 和 Basic Auth 环境变量才会连接服务。
+截至本次配置，已做 mock logger/PAI 的本地测试，没有向远端 MLflow 写入测试 run；
+此前成功的 DLC smoke 在集成前完成，不会自动回填到新实验。
+
 ## 离线验证
 
 ```bash

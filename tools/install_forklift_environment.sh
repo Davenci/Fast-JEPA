@@ -52,12 +52,16 @@ PY
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps --reinstall \
   mpmath==1.3.0 pillow==11.3.0 psutil==7.2.2 six==1.17.0 sympy==1.14.0
 
-# 4. Add video decoding, local cache integration and verification tools.
+# 4. Install the pinned MLflow client and its complete dependency overlay.
+.venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps -r requirements-forklift-mlflow.lock
+.venv/bin/python -c 'import mlflow; print("MLflow client:", mlflow.__version__)'
+
+# 5. Add video decoding, local cache integration and verification tools.
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple -r requirements-forklift-extra.lock -c requirements-blackwell.lock
 .venv/bin/uv pip install --python .venv/bin/python --no-deps --no-build-isolation -e rolling_cache
 .venv/bin/uv pip install --python .venv/bin/python --index-url https://mirrors.aliyun.com/pypi/simple --no-deps --reinstall pygame==2.6.1 opencv-python==4.13.0.92
 
-# 4. Extract missing graphics libraries locally, then verify CUDA and EGL.
+# 6. Extract missing graphics libraries locally, then verify CUDA and EGL.
 bash tools/install_render_runtime.sh
 export LD_LIBRARY_PATH="$project_root/.libs/usr/lib/x86_64-linux-gnu\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export __EGL_VENDOR_LIBRARY_FILENAMES="$project_root/.libs/share/glvnd/egl_vendor.d/10_nvidia.json"
