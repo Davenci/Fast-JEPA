@@ -1,4 +1,4 @@
-"""Check plan ordering, causal previous plans and complete-episode clips."""
+"""Check current-image plan ordering and causal same-episode history."""
 
 import unittest
 from pathlib import Path
@@ -83,46 +83,58 @@ class ForkliftDataTests(unittest.TestCase):
         expected = np.full((16, 7), -0.5)
         np.testing.assert_array_equal(normalizer.normalize(zeros), expected)
 
-    def test_complete_clip_and_causal_previous_actions(self):
+    def test_current_image_and_plan_repeated_without_future_inputs(self):
         dataset = FastForkliftDataset(FastForkliftConfig(root=self.root))
-        self.assertEqual(dataset.samples, [(1, 10), (2, 10), (8, 20), (9, 20)])
+        expected_samples = [(row, 10) for row in range(7)]
+        expected_samples.extend((row, 20) for row in range(7, 14))
+        self.assertEqual(dataset.samples, expected_samples)
         self.assertEqual(dataset.config.root, self.root.resolve())
         self.assertEqual(dataset.config.episode_indices, (10, 20))
         self.assertEqual(
             dataset.config.normalization_stats, dataset.normalization_payload()
         )
         for index, (current, episode_id) in enumerate(dataset.samples):
-            sample = dataset[index]
-            rows = np.arange(current - 1, current + 5)
+            with patch.object(
+                dataset.source, "read_image", wraps=dataset.source.read_image
+            ) as read:
+                sample = dataset[index]
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(read.call_args.args[-1], current)
             self.assertEqual(sample["pixels"].shape, (6, 3, 128, 128))
             self.assertEqual(sample["pixels"].dtype, torch.uint8)
-            np.testing.assert_array_equal(sample["pixels"][:, 0, 0, 0].numpy(), rows)
+            np.testing.assert_array_equal(sample["pixels"][:, 0, 0, 0].numpy(), current)
+            self.assertEqual(sample["targets"].shape, (16, 7))
+            target = dataset.source.actions[current]
+            np.testing.assert_array_equal(sample["targets"].numpy(), target)
             for key in ("action", "previous_action"):
                 self.assertEqual(sample[key].shape, (6, 112))
                 self.assertEqual(sample[key].dtype, torch.float32)
             np.testing.assert_array_equal(
-                sample["action"].numpy(), dataset.source.actions[rows].reshape(6, 112)
-            )
-            np.testing.assert_array_equal(
-                sample["previous_action"][1:].numpy(), sample["action"][:-1].numpy()
+                sample["action"].numpy(), np.repeat(target.reshape(1, 112), 6, axis=0)
             )
             start = dataset.episodes[episode_id]["dataset_from_index"]
-            expected = (
+            previous = (
                 dataset.initial_previous_action
-                if rows[0] == start
-                else dataset.source.actions[rows[0] - 1].reshape(-1)
+                if current == start
+                else dataset.source.actions[current - 1].reshape(-1)
             )
             np.testing.assert_array_equal(
-                sample["previous_action"][0].numpy(), expected
+                sample["previous_action"].numpy(), np.repeat(previous[None], 6, axis=0)
             )
-        np.testing.assert_array_equal(dataset[2]["previous_action"][0].numpy(), -0.5)
+        np.testing.assert_array_equal(dataset[7]["previous_action"][0].numpy(), -0.5)
+
+    def test_batch_targets_have_explicit_sixteen_by_seven_shape(self):
+        dataset = FastForkliftDataset(FastForkliftConfig(root=self.root))
+        batch = next(iter(torch.utils.data.DataLoader(dataset, batch_size=2)))
+        self.assertEqual(batch["targets"].shape, (2, 16, 7))
+        torch.testing.assert_close(batch["targets"].flatten(1), batch["action"][:, 0])
 
     def test_episode_selection_changes_mapping(self):
         complete = FastForkliftDataset(FastForkliftConfig(root=self.root))
         selected = FastForkliftDataset(
             FastForkliftConfig(root=self.root, episode_indices=(20,))
         )
-        self.assertEqual(selected.samples, [(8, 20), (9, 20)])
+        self.assertEqual(selected.samples, [(row, 20) for row in range(7, 14)])
         self.assertNotEqual(selected.samples, complete.samples)
 
     def test_reject_changed_plan_or_clip_contract(self):

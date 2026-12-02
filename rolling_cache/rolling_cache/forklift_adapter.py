@@ -11,18 +11,20 @@ from typing import TYPE_CHECKING
 import psutil
 
 from rolling_cache import (
-    RollingShardedDataset,
     StepSampleCache,
     validate_rolling_geometry,
 )
+from rolling_cache.distributed_forklift_cache import load_sample_cache
 from rolling_cache.forklift_dataset import (
     CachedForkliftDataset,
     CropForkliftSample,
     sample_inputs,
 )
 from rolling_cache.forklift_source import ForkliftSampleSource, create_sample_source
+from rolling_cache.forklift_spawn import ForkliftRollingDataset
 from rolling_cache.geometry import field_frame_bytes
 from rolling_cache.ipc import configure_linux_abstract_sockets
+from rolling_cache.process_info import resolve_rolling_process_info
 
 if TYPE_CHECKING:
     from forklift_data import FastForkliftDataset
@@ -63,7 +65,7 @@ def build_sample_cache(dataset: FastForkliftDataset, options: CacheBuildOptions)
         source,
         dataset_path=dataset.root,
         source_config={
-            "schema": "fast_jepa_forklift_complete_clip_v1",
+            "schema": "fast_jepa_forklift_current_image_complete_clip_v2",
             "configuration": asdict(source.config),
             "mapping_digest": source.sample_mapping_digest(),
         },
@@ -103,13 +105,14 @@ def create_training_dataset(
     dataset: FastForkliftDataset,
     cache_options: CacheBuildOptions,
     rolling_options: RollingOptions,
-) -> RollingShardedDataset:
+) -> ForkliftRollingDataset:
     configure_linux_abstract_sockets()
     validate_cache_path(rolling_options.shm_root)
+    process_info = resolve_rolling_process_info()
     validate_rolling_geometry(
         cache_options.frames_per_shard,
         rolling_options.batch_size,
-        1,
+        process_info["local_world_size"],
         window_size=rolling_options.window_size,
         num_loaders=rolling_options.num_loaders,
     )
@@ -121,7 +124,7 @@ def create_training_dataset(
         wait_timeout_s=rolling_options.wait_timeout_s,
         cache_ready_timeout_s=rolling_options.wait_timeout_s,
     )
-    return RollingShardedDataset(
+    return ForkliftRollingDataset(
         sample_source=cache.source,
         sample_cache=cache,
         processor=CropForkliftSample(random_crop=True),
@@ -135,11 +138,13 @@ def create_training_dataset(
 
 
 def create_evaluation_dataset(
-    dataset: FastForkliftDataset, cache_options: CacheBuildOptions
+    dataset: FastForkliftDataset,
+    cache_options: CacheBuildOptions,
+    wait_timeout_s: float = 7200.0,
 ) -> CachedForkliftDataset:
     configure_linux_abstract_sockets()
     cache = build_sample_cache(dataset, cache_options)
-    reader = cache.build()
+    reader = load_sample_cache(cache, wait_timeout_s)
     reader.validate_complete()
     return CachedForkliftDataset(reader)
 
@@ -147,7 +152,9 @@ def create_evaluation_dataset(
 def build_forklift_datasets(dataset, evaluation, cache_options, rolling_options):
     training_cache = create_training_dataset(dataset, cache_options, rolling_options)
     try:
-        evaluation_cache = create_evaluation_dataset(evaluation, cache_options)
+        evaluation_cache = create_evaluation_dataset(
+            evaluation, cache_options, rolling_options.wait_timeout_s
+        )
     except BaseException:
         training_cache.close()
         raise

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, DistributedSampler
 
 from forklift_data import (
     EpisodeSplitOptions,
@@ -62,6 +62,7 @@ def create_loaders(training, evaluation, options: RunOptions):
     }
     if options.workers > 0:
         shared["prefetch_factor"] = 2
+        shared["multiprocessing_context"] = "spawn"
     training_loader = DataLoader(
         training,
         **shared,
@@ -69,9 +70,13 @@ def create_loaders(training, evaluation, options: RunOptions):
         drop_last=True,
         generator=torch.Generator().manual_seed(options.seed),
     )
+    evaluation_sampler = None
+    if options.devices > 1:
+        evaluation_sampler = DistributedSampler(evaluation, shuffle=False)
     evaluation_loader = DataLoader(
         evaluation,
         **shared,
+        sampler=evaluation_sampler,
         shuffle=False,
         drop_last=False,
         generator=torch.Generator().manual_seed(options.eval_seed),

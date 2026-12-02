@@ -38,7 +38,7 @@ def target_specification(horizon: int) -> dict:
     if type(horizon) is not int or horizon <= 0:
         raise ValueError("horizon must be a positive integer")
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "target_transform": "minmax_minus1_plus1",
         "statistics_scope": "source_dataset",
         "model_target_shape": [horizon, action_dimensions],
@@ -52,6 +52,10 @@ def target_specification(horizon: int) -> dict:
         "target_names": list(target_names),
         "observation_images": list(image_keys),
         "observation_state": [],
+        "observation_frame": "current_only_repeated_six_model_slots",
+        "actor_history": "same_episode_previous_plan_repeated_all_slots",
+        "actor_goal": "current_image_alias_without_future_visual_input",
+        "supervision": "current_plan_repeated_all_model_slots",
         "image_pixel_mapping": "uint8_to_float32_div255_mul2_minus1",
         "target_alignment": "slot_zero_is_current_frame_in_both_sequences",
     }

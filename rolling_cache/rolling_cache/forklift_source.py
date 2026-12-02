@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 
 def dataset_mapping_digest(dataset: FastForkliftDataset) -> str:
     mapping = {
-        "schema": "fast_jepa_forklift_plan_clip_v1",
+        "schema": "fast_jepa_forklift_current_image_plan_clip_v2",
         "root": str(dataset.root),
         "samples": dataset.samples,
-        "window_offsets": [-1, 0, 1, 2, 3, 4],
+        "window_offsets": [0, 0, 0, 0, 0, 0],
         "horizon": dataset.config.horizon,
         "future_steps": dataset.config.future_steps,
         "image_size": dataset.config.image_size,

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +17,7 @@ class RunOptions:
     output: Path
     cache_root: Path
     steps: int = 10000
+    devices: int = 1
     batch_size: int = 64
     workers: int = 4
     cache_build_workers: int = 8
@@ -33,16 +36,14 @@ class RunOptions:
 
 def parse_arguments() -> RunOptions:
     root = Path(__file__).resolve().parents[1]
-    timestamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d_%H%M%S_%f")
     parser = argparse.ArgumentParser(
         description="Train unchanged Fast-JEPA on forklift plans"
     )
     parser.add_argument(
         "--dataset",
         type=Path,
-        default=Path(
-            "/mnt/data/EIC01/agn/public_data/issac_sim/26-11-26/origin/merged_261126"
-        ),
+        default=Path("/mnt/data/EIC01/agn/public_data/issac_sim/26-11-26/origin/train"),
     )
     parser.add_argument(
         "--output", type=Path, default=root / "outputs" / "forklift" / timestamp
@@ -52,6 +53,7 @@ def parse_arguments() -> RunOptions:
     parser.add_argument("--resume", type=Path)
     numeric_defaults = {
         "steps": 10000,
+        "devices": int(os.environ.get("LOCAL_WORLD_SIZE", "1")),
         "batch-size": 64,
         "workers": 4,
         "cache-build-workers": 8,
@@ -81,6 +83,7 @@ def validate_options(options: RunOptions) -> None:
             )
     positive = (
         options.steps,
+        options.devices,
         options.batch_size,
         options.cache_build_workers,
         options.rolling_loaders,
@@ -95,6 +98,14 @@ def validate_options(options: RunOptions) -> None:
         raise ValueError(
             "Sizes and intervals must be positive; workers and seeds nonnegative"
         )
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    if world_size != options.devices:
+        raise ValueError("Use scripts/train_forklift_distributed.sh for multiple GPUs")
+    if world_size > 1 and not any(
+        argument == "--output" or argument.startswith("--output=")
+        for argument in sys.argv
+    ):
+        raise ValueError("Distributed training requires one explicit shared --output")
     if options.horizon != 16:
         raise ValueError("Forklift target plans contain exactly 16 points")
     if options.batch_size < 2:
@@ -121,6 +132,11 @@ def create_configuration(options: RunOptions):
         },
         "trainer": {
             "max_steps": options.steps,
+            "devices": options.devices,
+            "strategy": "ddp_find_unused_parameters_false"
+            if options.devices > 1
+            else "auto",
+            "use_distributed_sampler": False,
             "max_epochs": -1,
             "val_check_interval": options.eval_every,
             "check_val_every_n_epoch": None,

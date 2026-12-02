@@ -24,20 +24,32 @@ def load_forklift_model(run_dir: Path, weights: Path, device: str = "cuda:0"):
     return model, ForkliftMinMaxNormalizer(payload)
 
 
+def current_image_inputs(batch: dict, device: torch.device) -> dict:
+    pixels = batch["pixels"]
+    previous = batch["previous_action"]
+    if pixels.dtype != torch.uint8 or pixels.shape[1:] != (6, 3, 112, 112):
+        raise ValueError("Expected repeated current uint8 image [batch,6,3,112,112]")
+    if not torch.equal(pixels, pixels[:, :1].expand_as(pixels)):
+        raise ValueError("All image slots must contain the same current observation")
+    if previous.shape != (pixels.shape[0], 6, 112):
+        raise ValueError("Expected repeated previous plan [batch,6,112]")
+    if not torch.equal(previous, previous[:, :1].expand_as(previous)):
+        raise ValueError("All previous plan slots must contain the same causal plan")
+    pixels = pixels.to(device, non_blocking=True).float().div_(255).mul_(2).sub_(1)
+    return {
+        "pixels": pixels[:, :2],
+        "goal": pixels[:, :1],
+        "action": previous[:, :2].to(device, non_blocking=True),
+    }
+
+
 @torch.inference_mode()
 def predict_forklift(model, batch: dict, normalizer: ForkliftMinMaxNormalizer) -> dict:
     device = next(model.parameters()).device
-    pixels = batch["pixels"]
-    if pixels.dtype != torch.uint8 or pixels.shape[1:] != (6, 3, 112, 112):
-        raise ValueError("Expected cropped uint8 pixels [batch,6,3,112,112]")
-    pixels = pixels.to(device, non_blocking=True).float().div_(255).mul_(2).sub_(1)
-    previous = batch["previous_action"][:, :2].to(device, non_blocking=True)
-    information = {
-        "pixels": pixels[:, :2],
-        "goal": pixels[:, -1:],
-        "action": previous,
-    }
-    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+    information = current_image_inputs(batch, device)
+    with torch.autocast(
+        device_type=device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
+    ):
         normalized = (
             model.get_action(information, horizon=1)[:, 0].float().cpu().numpy()
         )
@@ -53,7 +65,7 @@ def predict_forklift(model, batch: dict, normalizer: ForkliftMinMaxNormalizer) -
 
 
 def target_arrays(batch: dict, normalizer: ForkliftMinMaxNormalizer) -> tuple:
-    normalized = batch["action"][:, 1].cpu().numpy().reshape(-1, 16, 7)
+    normalized = batch["action"][:, 0].cpu().numpy().reshape(-1, 16, 7)
     return normalized, normalizer.unnormalize(normalized)
 
 

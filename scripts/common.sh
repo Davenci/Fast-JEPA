@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 FAST_JEPA_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FAST_JEPA_PYTHON=${FAST_JEPA_PYTHON:-$FAST_JEPA_ROOT/.venv/bin/python}
+FAST_JEPA_RUNTIME_ROOT=${FAST_JEPA_RUNTIME_ROOT:-$FAST_JEPA_ROOT}
+FAST_JEPA_PYTHON=${FAST_JEPA_PYTHON:-$FAST_JEPA_RUNTIME_ROOT/.venv/bin/python}
 if [[ ! -x "$FAST_JEPA_PYTHON" ]]; then
   echo "Set FAST_JEPA_PYTHON to an installed Python, or create .venv first." >&2
   exit 2
 fi
-export STABLEWM_HOME=${STABLEWM_HOME:-$FAST_JEPA_ROOT/cache}
+export STABLEWM_HOME=${STABLEWM_HOME:-$FAST_JEPA_RUNTIME_ROOT/cache}
 export MUJOCO_GL=${MUJOCO_GL:-egl}
 export PYOPENGL_PLATFORM=${PYOPENGL_PLATFORM:-egl}
 export CUBLAS_WORKSPACE_CONFIG=${CUBLAS_WORKSPACE_CONFIG:-:4096:8}

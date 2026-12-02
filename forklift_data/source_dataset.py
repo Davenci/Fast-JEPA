@@ -54,7 +54,7 @@ def initialize_forklift_worker(worker_id: int) -> None:
 
 
 class ForkliftDataset(Dataset):
-    """Return one image history and the current row's normalized trajectory."""
+    """Return the current image and its stored normalized trajectory."""
 
     def __init__(self, config: ForkliftDatasetConfig):
         if config.obs_steps <= 0 or config.horizon <= 0 or config.future_steps <= 0:
@@ -233,9 +233,7 @@ class ForkliftDataset(Dataset):
         for episode_id, episode in self.episodes.items():
             start = int(episode["dataset_from_index"])
             end = int(episode["dataset_to_index"])
-            samples.extend(
-                (row, episode_id) for row in range(start, end - self.future_steps)
-            )
+            samples.extend((row, episode_id) for row in range(start, end))
         return samples
 
     def normalization_payload(self) -> dict:
@@ -319,16 +317,9 @@ class ForkliftDataset(Dataset):
     def __getitem__(self, index: int) -> dict:
         current_row, episode_id = self.samples[index]
         episode = self.episodes[episode_id]
-        start = int(episode["dataset_from_index"])
-        rows = [
-            max(start, current_row - offset)
-            for offset in range(self.obs_steps - 1, -1, -1)
-        ]
         observation = {
-            key: torch.stack([self.read_image(episode, key, row) for row in rows])
+            key: self.read_image(episode, key, current_row).unsqueeze(0)
             for key in image_keys
         }
-        future_row = current_row + self.future_steps
-        future = {key: self.read_image(episode, key, future_row) for key in image_keys}
         action = torch.from_numpy(self.actions[current_row].copy())
-        return {"obs": observation, "action": action, "future_obs": future}
+        return {"obs": observation, "action": action}

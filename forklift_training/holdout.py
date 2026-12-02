@@ -78,7 +78,7 @@ def evaluate_batches(model, loader, normalizer, args):
                 strict=True,
             )
         ),
-        "goal": "same_episode_image_at_current_plus_4",
+        "goal": "current_image_alias_no_future_visual_input",
         "policy": "original_direct_actor_one_high_level_plan",
         "output_clipping": False,
     }

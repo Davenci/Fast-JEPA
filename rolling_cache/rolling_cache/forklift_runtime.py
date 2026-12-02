@@ -1,22 +1,23 @@
 from __future__ import annotations
 
 from lightning.pytorch.callbacks import Callback
-from torch.utils.data import DataLoader
+
+from rolling_cache.distributed_forklift_cache import (
+    close_forklift_datasets,
+    shutdown_forklift_loaders,
+)
+
+__all__ = ["RollingEpochCallback", "close_forklift_datasets", "shutdown_forklift_loaders"]
 
 
 class RollingEpochCallback(Callback):
     def __init__(self, dataset):
         super().__init__()
         self.dataset = dataset
+        self.first_epoch = None
 
     def on_train_epoch_start(self, trainer, pl_module):
-        self.dataset.set_epoch(int(trainer.current_epoch))
-
-
-def shutdown_forklift_loaders(loaders: list[DataLoader]) -> None:
-    """Stop persistent DataLoader consumers before closing rolling pools."""
-    for loader in loaders:
-        iterator = loader._iterator
-        if iterator is not None:
-            iterator._shutdown_workers()
-            loader._iterator = None
+        current_epoch = int(trainer.current_epoch)
+        if self.first_epoch is None:
+            self.first_epoch = current_epoch
+        self.dataset.set_epoch(current_epoch - self.first_epoch)

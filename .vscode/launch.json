@@ -1,0 +1,62 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Fast-JEPA 叉车训练（VS Code 调试）",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "program": "${workspaceFolder}/examples/train_forklift.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "subProcess": true,
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/rolling_cache",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "LD_LIBRARY_PATH": "${workspaceFolder}/.libs/usr/lib/x86_64-linux-gnu:${env:LD_LIBRARY_PATH}",
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "${workspaceFolder}/.libs/share/glvnd/egl_vendor.d/10_nvidia.json",
+        "TMPDIR": "${workspaceFolder}/.tmp",
+        "HF_HOME": "${workspaceFolder}/.cache/huggingface",
+        "XDG_CACHE_HOME": "${workspaceFolder}/.cache",
+        "STABLEWM_HOME": "${workspaceFolder}/cache",
+        "OMP_NUM_THREADS": "4",
+        "TOKENIZERS_PARALLELISM": "false"
+      },
+      "args": [
+        "--dataset",
+        "/mnt/data/EIC01/agn/public_data/issac_sim/26-11-26/origin/train",
+        "--episode-indices",
+        "${workspaceFolder}/configs/forklift_smoke_episodes.json",
+        "--cache-root",
+        "${workspaceFolder}/cache/forklift",
+        "--steps",
+        "2",
+        "--batch-size",
+        "2",
+        "--workers",
+        "0",
+        "--cache-build-workers",
+        "2",
+        "--rolling-loaders",
+        "4",
+        "--rolling-window-size",
+        "512",
+        "--memory-budget-gib",
+        "8",
+        "--save-every",
+        "2",
+        "--eval-every",
+        "2",
+        "--eval-batches",
+        "1",
+        "--seed",
+        "0",
+        "--eval-seed",
+        "12345",
+        "--horizon",
+        "16"
+      ]
+    }
+  ]
+}

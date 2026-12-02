@@ -9,6 +9,7 @@ import torch
 from torch.utils.data import Dataset
 
 from rolling_cache import DiskDecodedCacheReader
+from rolling_cache.ipc import configure_linux_abstract_sockets
 
 
 class CropForkliftSample:
@@ -58,5 +59,6 @@ class CachedForkliftDataset(Dataset):
         return state
 
     def __setstate__(self, state: dict) -> None:
+        configure_linux_abstract_sockets()
         self.__dict__.update(state)
         self.reader = DiskDecodedCacheReader.from_cache(self.cache_dir, open_shard_cache_size=2)
