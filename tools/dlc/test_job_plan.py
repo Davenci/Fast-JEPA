@@ -56,6 +56,22 @@ class DlcPlanTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
 
+    def test_user_command_preamble_runs_in_posix_shell(self):
+        with tempfile.TemporaryDirectory() as directory:
+            command = render_command(
+                self.options, directory, self.plan.output, self.plan.commit
+            )
+            preamble = "\n".join(command.splitlines()[1:-1])
+            result = subprocess.run(
+                ["sh", "-c", preamble + "\nprintf reached"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "reached")
+        self.assertNotIn("pipefail", command)
+
     def test_workspace_escape_and_invalid_sizes_are_rejected(self):
         bad_options = (
             replace(self.options, output_root="/tmp/runs"),

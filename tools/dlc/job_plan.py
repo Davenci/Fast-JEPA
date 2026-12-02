@@ -124,7 +124,7 @@ def render_command(options: JobOptions, snapshot: str, output: str, commit: str)
         "OUTPUT_DIR": output,
     }
     args = training_arguments(options, output)
-    lines = [f"cd {shlex.quote(snapshot)} || exit 1", "set -euo pipefail"]
+    lines = [f"cd {shlex.quote(snapshot)} || exit 1", "set -eu"]
     lines.extend(f"export {key}={shlex.quote(value)}" for key, value in values.items())
     lines.append("exec bash scripts/train_forklift_distributed.sh " + shlex.join(args))
     return "\n".join(lines) + "\n"
