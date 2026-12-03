@@ -19,6 +19,7 @@ from rolling_cache.forklift_adapter import (
     create_evaluation_dataset,
     create_training_dataset,
     validate_pool_budget,
+    validate_pool_path,
 )
 from rolling_cache.forklift_dataset import CropForkliftSample
 from rolling_cache.forklift_source import ForkliftSampleSource
@@ -112,6 +113,13 @@ class ForkliftAdapterTests(unittest.TestCase):
             actual = processor(item)
             for frame in actual["pixels"][1:]:
                 torch.testing.assert_close(frame, actual["pixels"][0])
+
+    def test_pool_path_accepts_workspace_and_tmpfs_only(self) -> None:
+        validate_pool_path(self.root / "shared_memory")
+        validate_pool_path(Path("/dev/shm/fast-jepa-runs/synthetic"))
+
+        with self.assertRaisesRegex(ValueError, "Rolling pool path"):
+            validate_pool_path(Path("/tmp/fast-jepa-pool"))
 
     def test_pool_budget_rejects_oversized_configuration(self) -> None:
         cache = build_sample_cache(self.raw, self.cache_options)

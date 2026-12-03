@@ -219,12 +219,7 @@ def validate_training_config(cfg) -> None:
     if cfg.model.get('_target_') != 'hybrid_jepa.JEPA':
         raise ValueError('Fast-JEPA training requires hybrid_jepa.JEPA')
 
-    backend = validate_sdpa_backend(cfg.sdpa_backend)
-    if backend != "math":
-        raise ValueError(
-            "Fast-JEPA training requires on Math SDPA; "
-            f"received sdpa_backend={backend!r}"
-        )
+    validate_sdpa_backend(cfg.sdpa_backend)
     if int(cfg.num_frames) < 3:
         raise ValueError("Actor training requires num_frames >= 3")
     if not 2 <= int(cfg.history_size) < int(cfg.num_frames):
@@ -444,10 +439,11 @@ def build_trainer(cfg, run_dir, logger):
     )
 
 
-def configure_deterministic_math(seed: int) -> None:
+def configure_deterministic_math(seed: int, sdpa_backend: str = "math") -> None:
 
-    torch.backends.cuda.enable_flash_sdp(False)
-    torch.backends.cuda.enable_mem_efficient_sdp(False)
+    backend = validate_sdpa_backend(sdpa_backend)
+    torch.backends.cuda.enable_flash_sdp(backend == "auto")
+    torch.backends.cuda.enable_mem_efficient_sdp(backend == "auto")
     torch.backends.cuda.enable_math_sdp(True)
     if hasattr(torch.backends.cuda, "enable_cudnn_sdp"):
         torch.backends.cuda.enable_cudnn_sdp(False)
@@ -464,7 +460,7 @@ def configure_deterministic_math(seed: int) -> None:
 )
 def run(cfg):
     validate_training_config(cfg)
-    configure_deterministic_math(int(cfg.seed))
+    configure_deterministic_math(int(cfg.seed), cfg.sdpa_backend)
     dataset = build_dataset(cfg)
     train_loader, validation_loader = build_dataloaders(cfg, dataset)
     model = build_model(cfg)

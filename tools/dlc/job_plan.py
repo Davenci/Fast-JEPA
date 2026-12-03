@@ -20,16 +20,16 @@ class JobOptions:
     image: str = default_image
     gpus: int = 2
     cpu_per_gpu: int = 8
-    memory_per_gpu_gib: int = 48
+    memory_per_gpu_gib: int = 64
     shm_gib: int = 96
     priority: int = 9
     steps: int = 10
-    batch_size: int = 64
+    batch_size: int = 256
     workers: int = 4
     cache_build_workers: int = 8
     rolling_loaders: int = 8
-    rolling_window_size: int = 256
-    memory_budget_gib: float = 8.0
+    rolling_window_size: int = 512
+    memory_budget_gib: float = 12.0
     save_every: int = 5
     eval_every: int = 5
     eval_batches: int = 1
@@ -40,7 +40,7 @@ class JobOptions:
     episode_indices: str | None = None
     mlflow_enabled: bool = True
     mlflow_uri: str = "https://mlflow.seer-robotics.cn"
-    mlflow_experiment_name: str = "fast-jepa/forklift"
+    mlflow_experiment_name: str = "pretrain-fm"
 
 
 @dataclass(frozen=True)

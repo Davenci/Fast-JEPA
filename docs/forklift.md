@@ -41,13 +41,17 @@
 训练缓存和验证缓存只由 rank 0 构建，其余 rank 等待 READY。
 滚动工具已分片的训练 IterableDataset 不再套分布式 sampler。
 
-共享 mmap 与缓存文件在授权工作区，未使用 `/dev/shm`。
+持久解码缓存与输出保存在 /mnt/data/usr/yuanyh；仅滚动双缓冲池放在
+/dev/shm/fast-jepa-runs/{run-name}，避免训练 batch 通过 CPFS mmap 读写。
+rolling_cache 单独校验临时池根必须位于工作区或 /dev/shm，每个 run 使用独立
+目录和锁。容器需给 /dev/shm 足够空间；当前 per-GPU batch 256、window 512、
+loaders 8 的双池占用约 2.29 GiB，容量不足会在启动时明确失败。
 CPFS 不支持文件 Unix socket，工具只对本进程使用 Linux 抽象 Unix socket，
 不修改 Python 标准库或系统网络配置；运行环境固定 Linux CPython 3.10。
 DataLoader 使用 spawn 启动 worker；工具只序列化缓存路径与共享布局契约，
 子进程重新打开已有布局，不清空父进程的共享池。
 正常关闭先停止所有 rank 的 DataLoader 消费者，再同步并关闭共享池。
-首次完整数据构建仍需解码视频，不把工具部署等同于 GPU 利用率已经提高。
+首次完整数据构建仍需解码视频；持久缓存命中后才进入稳态训练。
 
 ## 单机双 GPU
 
@@ -56,14 +60,25 @@ DataLoader 使用 spawn 启动 worker；工具只序列化缓存路径与共享�
 
 ```bash
 NPROC_PER_NODE=2 bash scripts/train_forklift_distributed.sh \
-  --steps 10000 --batch-size 64 --workers 4 \
-  --rolling-window-size 256 --rolling-loaders 8
+  --steps 10000 --batch-size 256 --workers 4 \
+  --rolling-window-size 512 --rolling-loaders 8
 ```
 
 启动器只生成一次带微秒时间戳的输出目录，并显式传给所有 rank，默认在
 `outputs/forklift/` 下；可用 `--output` 指定新的空目录。
 完整回合划分、配置和元数据由 rank 0 写入；所有 rank 一起调用 Lightning checkpoint 保存。
 训练结束计算并核对各 rank 的模型参数 SHA-256，写入 `run_metadata.json`。
+
+2026-12-02 开发机验证：两张 RTX PRO 5000 72GB、2-rank NCCL、每卡 batch 256、
+global batch 512、workers 4、window 512、loaders 8，完成 1,000 步和两次验证。
+稳态记录约 5.99 step/s；模型参数同步 SHA-256 核验通过。模型显存约 12.1 GiB/卡；
+在运行时显存超过 10 GiB 的采样点中，两卡平均利用率约 82%/87%、中位数 88%/94%；
+约 83% 的成对采样点两卡均达到 80%。第 1,000 步验证 pred_loss≈0.0028、
+动作 MAE≈0.0247，loss 与 MAE 有限，未见 OOM 或 DDP 不同步。此前 4-GPU DLC 是
+每卡 batch 128、workers 16、window 256，并把滚动池放在 CPFS；新方案每 rank 4 workers、
+将池放 tmpfs，并启用 fused SDPA。4-GPU 每卡 256 会使 global batch 增至 1,024；
+若要近似保持原来 100,000 步、global batch 512 的样本曝光量，可从 50,000 步开始验证，
+但梯度批量仍然改变。4-GPU 规模及长程收敛仍需正式任务确认，不能由双卡短跑替代。
 
 DDP 验证使用 DistributedSampler，为让各 rank 长度相同可能重复尾部样本；
 元数据记录该口径。严格不重复的完整留出集评估应使用独立单卡评估入口。
@@ -79,7 +94,7 @@ DDP 验证使用 DistributedSampler，为让各 rank 长度相同可能重复尾
 ## MLflow 指标
 
 DLC 启动计划默认开启 MLflow，训练和验证标量及超参数记录到
-`https://mlflow.seer-robotics.cn` 的 `fast-jepa/forklift` 实验。可用
+`https://mlflow.seer-robotics.cn` 的 `pretrain-fm` 实验。可用
 `--no-mlflow` 关闭。PAI 提交时从 4080 的
 `/home/yyh/project/aliyun/aliyun_agent/.env.secret` 读取
 `MLFLOW_TRACKING_USERNAME`、`MLFLOW_TRACKING_PASSWORD`，仅作为 PAI 私有环境变量传递；

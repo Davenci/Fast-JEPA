@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import lightning as pl
 import torch
 from rolling_cache import CacheBuildOptions, RollingOptions, build_forklift_datasets
@@ -54,8 +56,8 @@ class ForkliftDataModule(pl.LightningDataModule):
             num_loaders=options.rolling_loaders,
             memory_budget_gib=options.memory_budget_gib,
             seed=options.seed,
-            namespace=options.output.name,
-            shm_root=options.cache_root.resolve() / "shm",
+            namespace="forklift",
+            shm_root=Path("/dev/shm/fast-jepa-runs") / options.output.resolve().name,
         )
         self.caches = list(
             build_forklift_datasets(*self.sources, cache_options, rolling_options)

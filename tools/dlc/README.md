@@ -41,7 +41,7 @@ GPU batch 64 means global batch 128.
 
 DLC plans enable MLflow by default: training and validation metrics and the
 run hyperparameters go to `https://mlflow.seer-robotics.cn` under
-`fast-jepa/forklift`. Pass `--no-mlflow` to disable it. The tracking URI and
+`pretrain-fm`. Pass `--no-mlflow` to disable it. The tracking URI and
 experiment name are public plan settings; username and password are read from
 `/home/yyh/project/aliyun/aliyun_agent/.env.secret` only while preparing or
 submitting, then passed as private PAI environment variables. Credential values

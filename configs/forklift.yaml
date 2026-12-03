@@ -17,3 +17,5 @@ trainer:
 loader:
   prefetch_factor: 2
   pin_memory: true
+
+sdpa_backend: auto

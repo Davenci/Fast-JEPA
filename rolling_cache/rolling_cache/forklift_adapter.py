@@ -56,6 +56,18 @@ def validate_cache_path(path: Path) -> None:
         raise ValueError(f"Cache path must stay inside {workspace_root}: {path}")
 
 
+def validate_pool_path(path: Path) -> None:
+    resolved = Path(path).resolve()
+    temporary_root = Path("/dev/shm").resolve()
+    if not (
+        resolved.is_relative_to(workspace_root)
+        or resolved.is_relative_to(temporary_root)
+    ):
+        raise ValueError(
+            f"Rolling pool path must stay inside {workspace_root} or {temporary_root}: {path}"
+        )
+
+
 def build_sample_cache(dataset: FastForkliftDataset, options: CacheBuildOptions) -> StepSampleCache:
     validate_cache_path(options.root)
     if options.build_workers <= 0 or options.frames_per_shard <= 0:
@@ -107,7 +119,7 @@ def create_training_dataset(
     rolling_options: RollingOptions,
 ) -> ForkliftRollingDataset:
     configure_linux_abstract_sockets()
-    validate_cache_path(rolling_options.shm_root)
+    validate_pool_path(rolling_options.shm_root)
     process_info = resolve_rolling_process_info()
     validate_rolling_geometry(
         cache_options.frames_per_shard,

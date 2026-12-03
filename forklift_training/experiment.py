@@ -25,8 +25,9 @@ def create_training_components(options: RunOptions, configuration):
     model = build_model(configuration)
     module = build_training_module(configuration, model)
     run_dir = options.output.resolve()
+    logger = create_mlflow_logger(options)
     trainer = build_trainer(
-        configuration, run_dir, logger=create_mlflow_logger(options)
+        configuration, run_dir, logger=logger if logger is not None else False
     )
     trainer.callbacks.insert(0, RequireTrainingProgress())
     trainer.callbacks.append(TrainingStateCallback(run_dir, options.save_every))
@@ -41,7 +42,7 @@ def run_experiment(options: RunOptions) -> None:
     os.environ.setdefault("STABLEWM_HOME", str(root / "cache"))
     configuration = create_configuration(options)
     validate_training_config(configuration)
-    configure_deterministic_math(options.seed)
+    configure_deterministic_math(options.seed, configuration.sdpa_backend)
     # 2. Let Lightning initialize DDP before any shared artifacts or caches are built.
     data_module = ForkliftDataModule(options, configuration)
     trainer, module = create_training_components(options, configuration)
