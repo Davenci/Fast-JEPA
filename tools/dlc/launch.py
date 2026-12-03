@@ -77,7 +77,11 @@ def parse_arguments() -> argparse.Namespace:
         parser.add_argument(
             f"--{name}", default=getattr(defaults, name.replace("-", "_"))
         )
-    parser.add_argument("--memory-budget-gib", type=float, default=8.0)
+    parser.add_argument(
+        "--memory-budget-gib",
+        type=float,
+        default=defaults.memory_budget_gib,
+    )
     parser.add_argument("--no-mlflow", action="store_true")
     parser.add_argument("--mlflow-uri", default=defaults.mlflow_uri)
     parser.add_argument(
@@ -186,7 +190,7 @@ def cloud_preflight(plan: JobPlan, prepared: bool) -> None:
             "-o",
             "ConnectTimeout=15",
             "-p",
-            "1011",
+            "1014",
             "root@139.224.9.204",
             "\n".join(lines),
         ],
@@ -317,7 +321,7 @@ def prepare_plan(plan: JobPlan, state_root: Path, pai: Path) -> None:
         "--host",
         "139.224.9.204",
         "--port",
-        "1011",
+        "1014",
         "--label",
         options.label,
         "--snapshot-root",

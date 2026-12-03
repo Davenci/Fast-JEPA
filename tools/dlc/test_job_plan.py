@@ -17,7 +17,14 @@ from tools.dlc.job_plan import (
     plan_from_dict,
     render_command,
 )
-from tools.dlc.launch import load_prepared_plan, main, submit_plan
+from tools.dlc.launch import (
+    cloud_preflight,
+    load_prepared_plan,
+    main,
+    parse_arguments,
+    prepare_plan,
+    submit_plan,
+)
 
 
 class DlcPlanTests(unittest.TestCase):
@@ -42,6 +49,30 @@ class DlcPlanTests(unittest.TestCase):
         self.assertEqual(arguments[arguments.index("--project") + 1], "fast-jepa")
         self.assertEqual(arguments[arguments.index("--shm") + 1], "96Gi")
         self.assertNotIn("--yes", arguments)
+
+    def test_memory_budget_cli_default_matches_job_plan(self):
+        with patch("sys.argv", ["launch", "--label", "smoke"]):
+            options = parse_arguments()
+        self.assertEqual(options.memory_budget_gib, self.options.memory_budget_gib)
+
+    def test_cloud_preflight_uses_current_dev_ssh_port(self):
+        with patch("tools.dlc.launch.subprocess.run") as run:
+            cloud_preflight(self.plan, prepared=False)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("-p") + 1], "1014")
+
+    def test_prepare_sync_uses_current_dev_ssh_port(self):
+        options = replace(self.options, mlflow_enabled=False)
+        plan = create_plan(options, "a" * 40, "20261201-120000")
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch("tools.dlc.launch.validate_registration"),
+                patch("tools.dlc.launch.cloud_preflight"),
+                patch("tools.dlc.launch.subprocess.run") as run,
+            ):
+                prepare_plan(plan, Path(directory) / "prepared", Path("/tools/pai"))
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--port") + 1], "1014")
 
     def test_mlflow_can_be_disabled_without_secret_credentials(self):
         options = replace(self.options, mlflow_enabled=False)

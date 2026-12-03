@@ -25,7 +25,7 @@ ssh -A 4080
 Keep that session for the following commands. The Windows agent must already
 hold the authorized cloud key. Validation found that direct 4080-to-cloud
 public-key authentication failed, while the forwarded-agent session reached
-`139.224.9.204:1011` successfully. No private key is copied to 4080, and no
+`139.224.9.204:1014` successfully. No private key is copied to 4080, and no
 SSH configuration change is required.
 
 ```bash
@@ -35,9 +35,9 @@ bash tools/dlc/fast_jepa_train.sh --label forklift-ddp-smoke
 Preview prints the source commit, exact UserCommand, image, resources,
 snapshot path and output path. It does not write files, create a snapshot,
 publish an image, or create a DLC job. All options are listed by `--help`.
-The defaults are 2 GPUs, 8 CPUs and 48 GiB memory per GPU, 96 GiB shared
-memory, 10 optimization steps, batch 64 per GPU, window 256 and 8 loaders.
-GPU batch 64 means global batch 128.
+The defaults are 2 GPUs, 8 CPUs and 64 GiB memory per GPU, 96 GiB shared
+memory, 10 optimization steps, batch 256 per GPU, window 512 and 8 loaders.
+GPU batch 256 means global batch 512.
 
 DLC plans enable MLflow by default: training and validation metrics and the
 run hyperparameters go to `https://mlflow.seer-robotics.cn` under
@@ -75,7 +75,7 @@ bash tools/dlc/fast_jepa_train.sh --label forklift-ddp-smoke --prepare
 ```
 
 This explicit action calls `pai sync code --lock` with the cloud host
-`139.224.9.204:1011` and the Fast-JEPA project. It creates a code snapshot
+`139.224.9.204:1014` and the Fast-JEPA project. It creates a code snapshot
 under `/mnt/data/usr/yuanyh/codes/runs`, then stores the exact plan and
 UserCommand under `.cache/dlc/forklift-ddp-smoke/` on 4080.
 It does not create a DLC job. Reusing a prepared label is an error.
