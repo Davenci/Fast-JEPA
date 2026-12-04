@@ -25,7 +25,7 @@ ssh -A 4080
 Keep that session for the following commands. The Windows agent must already
 hold the authorized cloud key. Validation found that direct 4080-to-cloud
 public-key authentication failed, while the forwarded-agent session reached
-`139.224.9.204:1014` successfully. No private key is copied to 4080, and no
+`139.224.9.204:1012` successfully. No private key is copied to 4080, and no
 SSH configuration change is required.
 
 ```bash
@@ -75,7 +75,7 @@ bash tools/dlc/fast_jepa_train.sh --label forklift-ddp-smoke --prepare
 ```
 
 This explicit action calls `pai sync code --lock` with the cloud host
-`139.224.9.204:1014` and the Fast-JEPA project. It creates a code snapshot
+`139.224.9.204:1012` and the Fast-JEPA project. It creates a code snapshot
 under `/mnt/data/usr/yuanyh/codes/runs`, then stores the exact plan and
 UserCommand under `.cache/dlc/forklift-ddp-smoke/` on 4080.
 It does not create a DLC job. Reusing a prepared label is an error.

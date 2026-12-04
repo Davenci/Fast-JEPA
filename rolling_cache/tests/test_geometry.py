@@ -310,3 +310,65 @@ def test_suggest_fixed_frames_per_shard_use_full_shm(fixed_fps):
     assert r["frames_per_shard"] == fixed_fps
     assert r["window_size"] <= fixed_fps
     _assert_valid(r, 64, 4)
+
+
+@pytest.mark.parametrize("world_size", [2, 4, 8])
+@pytest.mark.parametrize("usage_ratio", [None, 0.8])
+def test_suggest_small_fixed_shard_across_ranks(world_size, usage_ratio):
+    available_bytes = 96 * 1024**3
+    geometry = suggest_rolling_geometry(
+        256, world_size, bytes_per_frame=300296,
+        shm_available_bytes=available_bytes, frames_per_shard=512,
+        target_window=512, target_num_loaders=8,
+        target_shm_usage_ratio=usage_ratio,
+    )
+    validate_rolling_geometry(
+        512, 256, world_size, window_size=geometry["window_size"],
+        num_loaders=geometry["num_loaders"],
+    )
+    assert geometry["frames_per_shard"] == 512
+    assert geometry["window_size"] == 512
+    assert geometry["pool_capacity"] % (256 * world_size) == 0
+    assert geometry["shm_used_bytes"] <= available_bytes * 0.8
+
+
+def test_suggest_fixed_shard_aligns_loader_count_to_global_batch():
+    geometry = suggest_rolling_geometry(
+        256, 4, bytes_per_frame=300296,
+        shm_available_bytes=96 * 1024**3, frames_per_shard=512,
+        target_window=512, target_num_loaders=3,
+    )
+    assert geometry["window_size"] == 512
+    assert 0 < geometry["num_loaders"] <= 3
+    assert geometry["num_loaders"] % 2 == 0
+    validate_rolling_geometry(
+        512, 256, 4, window_size=geometry["window_size"],
+        num_loaders=geometry["num_loaders"],
+    )
+
+
+@pytest.mark.parametrize("world_size", [2, 4, 8])
+@pytest.mark.parametrize("usage_ratio", [None, 0.8])
+def test_suggest_rejects_shm_below_minimum_global_pool(world_size, usage_ratio):
+    minimum_pool_bytes = 300296 * (256 * world_size) * 2
+    with pytest.raises(DecodedCacheConfigurationError):
+        suggest_rolling_geometry(
+            256, world_size, bytes_per_frame=300296,
+            shm_available_bytes=minimum_pool_bytes - 1,
+            frames_per_shard=512, target_window=512, target_num_loaders=8,
+            target_shm_usage_ratio=usage_ratio,
+        )
+
+
+def test_suggest_fixed_shard_chooses_window_that_fits_loader_limit():
+    geometry = suggest_rolling_geometry(
+        256, 4, bytes_per_frame=300296,
+        shm_available_bytes=96 * 1024**3, frames_per_shard=1024,
+        target_window=512, target_num_loaders=1,
+    )
+    assert geometry["window_size"] == 1024
+    assert geometry["num_loaders"] == 1
+    validate_rolling_geometry(
+        1024, 256, 4, window_size=geometry["window_size"],
+        num_loaders=geometry["num_loaders"],
+    )

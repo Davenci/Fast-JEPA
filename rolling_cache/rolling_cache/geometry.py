@@ -276,7 +276,7 @@ def suggest_rolling_geometry(
         pool_slots: slot 数（固定为 2，一般无需改）。
         safety_factor: shm 占用安全系数，与运行时 ``_check_shm_capacity`` 一致（默认 0.8）。
         num_frames: 可选，数据集帧数；用于避免 frames_per_shard 远大于数据集。
-        target_window: 可选，期望的 window_size（会被对齐到有效 batch 的倍数）。
+        target_window: 可选，期望的 window_size；固定 shard 时选择其合法约数。
         target_num_loaders: 可选，期望的 num_loaders（受 shm 上界约束，超了会被下调）。
         frames_per_shard: 可选，**固定**的分片大小（构建解码缓存时已确定，不可改变）。
             window_size 必须满足 ``window_size ≤ frames_per_shard`` 且
@@ -314,23 +314,38 @@ def suggest_rolling_geometry(
 
     effective_batch = rolling_effective_batch_size(batch_size, world_size)
 
-    # 第 1 步：定 window_size —— 必须 > batch_size（约束②）且是 effective_batch 的倍数
-    # （这样约束③只取决于 num_loaders，推理更简单）。
+    # 第 1 步：窗口须大于每 rank batch 且整除固定 shard；全局 batch 约束作用于整个池。
     if target_window is not None:
         window_size = int(target_window)
     else:
         window_size = ROLLING_WINDOW_SIZE
-    # 对齐到 effective_batch 的倍数，且至少 > batch_size。
-    if window_size % effective_batch != 0:
-        window_size = ((window_size // effective_batch) + 1) * effective_batch
-    if window_size <= batch_size:
-        window_size = effective_batch * max(1, (batch_size // effective_batch) + 1)
+    use_full_shm = target_shm_usage_ratio is not None and 0 < target_shm_usage_ratio <= 1
+    planning_ratio = float(target_shm_usage_ratio) if use_full_shm else safety_factor
+    planning_budget = int(shm_available_bytes * planning_ratio)
+    target_loaders = target_num_loaders if target_num_loaders is not None else ROLLING_NUM_LOADERS
+    if frames_per_shard is not None and frames_per_shard > 0:
+        window_cap = min(int(frames_per_shard), max_frames_per_shard or frames_per_shard)
+        window_candidates = [
+            size for size in range(batch_size + 1, int(window_cap) + 1)
+            if frames_per_shard % size == 0
+            and bytes_per_frame * size * pool_slots
+            * (effective_batch // math.gcd(effective_batch, size)) <= planning_budget
+            and (use_full_shm or effective_batch // math.gcd(effective_batch, size) <= target_loaders)
+        ]
+        if not window_candidates:
+            raise DecodedCacheConfigurationError(
+                f"No valid window for fixed shard={frames_per_shard}, batch={batch_size}, "
+                f"world_size={world_size}, shm_budget={planning_budget}, loaders={target_loaders}"
+            )
+        window_size = min(window_candidates, key=lambda size: (abs(size - window_size), size))
+    else:
+        window_size = max(window_size, batch_size + 1)
+        window_size = ((window_size + effective_batch - 1) // effective_batch) * effective_batch
 
     # 若指定了「用满 shm」目标，则优先把 window_size 顶到 frames_per_shard 上限
     # （window_size ≤ frames_per_shard），使预取深度最大化，再反推 num_loaders 装满 shm。
-    use_full_shm = target_shm_usage_ratio is not None and 0 < target_shm_usage_ratio <= 1
     if use_full_shm:
-        shm_budget = int(shm_available_bytes * float(target_shm_usage_ratio))
+        shm_budget = planning_budget
         # window_size 上限 = 固定的 frames_per_shard（window_size ≤ frames_per_shard 是硬约束）。
         # 优先把 window_size 顶到该上限（预取深度最大化），再反推 num_loaders 装满 shm。
         # 注意：frames_per_shard 在构建缓存时已确定（不可改变），这里只把它当作
@@ -341,17 +356,17 @@ def suggest_rolling_geometry(
             w_cap = int(max_frames_per_shard)
         else:
             w_cap = window_size
-        # 对齐到 effective_batch 倍数（向下），至少一个 effective_batch。
-        w_cap = max(effective_batch, (w_cap // effective_batch) * effective_batch)
+        # 固定 shard 时只能选择合法约数；由 loader 数量对齐全局 batch。
+        if frames_per_shard is not None and frames_per_shard > 0:
+            w_cap = max(window_candidates)
+        else:
+            w_cap = max(effective_batch, (w_cap // effective_batch) * effective_batch)
         # 用满 shm：window_size 主动放大到 w_cap（而非被动压回）。
         window_size = w_cap
         # 反推 num_loaders 使 pool 尽量贴近 shm_budget。
         per_loader_bytes = bytes_per_frame * window_size * pool_slots
-        num_loaders = max(1, shm_budget // per_loader_bytes)
-        # 对齐约束③：num_loaders × window_size 须为 effective_batch 的倍数。
-        while num_loaders >= 1 and (num_loaders * window_size) % effective_batch != 0:
-            num_loaders -= 1
-        num_loaders = max(1, num_loaders)
+        loader_step = effective_batch // math.gcd(effective_batch, window_size)
+        num_loaders = (shm_budget // per_loader_bytes // loader_step) * loader_step
     else:
         # 第 2 步：由 shm 上界反推 num_loaders 上限。
         #   shm 占用 = bytes_per_frame × num_loaders × window_size × pool_slots
@@ -376,7 +391,6 @@ def suggest_rolling_geometry(
                 f"effective_batch={effective_batch}"
             )
 
-        target_loaders = target_num_loaders if target_num_loaders is not None else ROLLING_NUM_LOADERS
         num_loaders = min(int(target_loaders), max_loaders_by_shm)
         num_loaders = max(1, num_loaders)
 

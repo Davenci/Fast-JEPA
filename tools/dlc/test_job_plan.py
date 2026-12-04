@@ -59,7 +59,7 @@ class DlcPlanTests(unittest.TestCase):
         with patch("tools.dlc.launch.subprocess.run") as run:
             cloud_preflight(self.plan, prepared=False)
         command = run.call_args.args[0]
-        self.assertEqual(command[command.index("-p") + 1], "1014")
+        self.assertEqual(command[command.index("-p") + 1], "1012")
 
     def test_prepare_sync_uses_current_dev_ssh_port(self):
         options = replace(self.options, mlflow_enabled=False)
@@ -72,7 +72,7 @@ class DlcPlanTests(unittest.TestCase):
             ):
                 prepare_plan(plan, Path(directory) / "prepared", Path("/tools/pai"))
         command = run.call_args.args[0]
-        self.assertEqual(command[command.index("--port") + 1], "1014")
+        self.assertEqual(command[command.index("--port") + 1], "1012")
 
     def test_mlflow_can_be_disabled_without_secret_credentials(self):
         options = replace(self.options, mlflow_enabled=False)
